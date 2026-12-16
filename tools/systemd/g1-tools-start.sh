@@ -17,12 +17,8 @@ DOCKER_BIN="${DOCKER_BIN:-docker}"
 DOCKER_CONTAINER="${G1_DOCKER_CONTAINER:-cp2-jazzy}"
 DOCKER_WS_DIR="${G1_DOCKER_WS_DIR:-/workspace/g1_ws_jazzy}"
 DOCKER_BASHRC="${G1_DOCKER_BASHRC:-/root/.bashrc}"
-HANDSHAKE_DIR="${G1_HANDSHAKE_DIR:-/home/unitree/workspace/teleoperate/handshake}"
-HANDSHAKE_PYTHON="${G1_HANDSHAKE_PYTHON:-/home/unitree/anaconda3/envs/tv/bin/python}"
-HANDSHAKE_PORT="${G1_HANDSHAKE_PORT:-5000}"
 TTS_SPEAK_URL="http://localhost:${TTS_PORT}/api/speak"
 G1_CONTROLLER_SPEAK_TEXT="${G1_CONTROLLER_SPEAK_TEXT:-Wireless controller started}"
-G1_READY_SPEAK_TEXT="${G1_READY_SPEAK_TEXT:-G1 tools ready, controller and handshake started}"
 NAV2_ROS_DOMAIN_ID="${G1_NAV2_ROS_DOMAIN_ID:-1}"
 NAV2_VERIFY_TIMEOUT_SEC="${G1_NAV2_VERIFY_TIMEOUT_SEC:-180}"
 NAV2_VERIFY_INTERVAL_SEC="${G1_NAV2_VERIFY_INTERVAL_SEC:-5}"
@@ -150,12 +146,15 @@ verify_docker_nav2() {
 
 cd "$TOOLS_DIR"
 
+echo "Starting unitree_slam service..."
+"${PYTHON[@]}" "$TOOLS_DIR/unitree_slam_service.py" start
+
 if [[ "$BOOT_DELAY_SEC" -gt 0 ]]; then
+  echo "Waiting ${BOOT_DELAY_SEC}s before the rest of startup..."
   sleep "$BOOT_DELAY_SEC"
 fi
 
 CONTROLLER_PID=""
-HANDSHAKE_PID=""
 NAV2_LAUNCHED=0
 
 "${PYTHON[@]}" "$TOOLS_DIR/tts_web_server.py" \
@@ -163,9 +162,6 @@ NAV2_LAUNCHED=0
 TTS_PID=$!
 
 cleanup() {
-  if [[ -n "$HANDSHAKE_PID" ]]; then
-    kill "$HANDSHAKE_PID" 2>/dev/null || true
-  fi
   if [[ -n "$CONTROLLER_PID" ]]; then
     kill "$CONTROLLER_PID" 2>/dev/null || true
   fi
@@ -227,45 +223,6 @@ done
 
 echo "Wireless controller node started (pid=${CONTROLLER_PID})"
 speak_tts "$G1_CONTROLLER_SPEAK_TEXT" || true
-
-handshake_ready=0
-if [[ ! -x "$HANDSHAKE_PYTHON" ]]; then
-  echo "WARNING: Handshake python not found: $HANDSHAKE_PYTHON" >&2
-elif [[ ! -f "$HANDSHAKE_DIR/handshake_server.py" ]]; then
-  echo "WARNING: Handshake server script not found: $HANDSHAKE_DIR/handshake_server.py" >&2
-else
-  echo "Starting handshake server in $HANDSHAKE_DIR (conda env tv)..."
-  (
-    cd "$HANDSHAKE_DIR"
-    exec "$HANDSHAKE_PYTHON" -u "$HANDSHAKE_DIR/handshake_server.py"
-  ) &
-  HANDSHAKE_PID=$!
-
-  handshake_ready=0
-  for _ in $(seq 1 60); do
-    if curl -sf "http://localhost:${HANDSHAKE_PORT}/status" >/dev/null; then
-      handshake_ready=1
-      break
-    fi
-    if ! kill -0 "$HANDSHAKE_PID" 2>/dev/null; then
-      echo "WARNING: Handshake server exited during startup" >&2
-      HANDSHAKE_PID=""
-      break
-    fi
-    sleep 1
-  done
-
-  if [[ "$handshake_ready" -eq 1 ]]; then
-    echo "Handshake server ready on port ${HANDSHAKE_PORT} (pid=${HANDSHAKE_PID})"
-  elif [[ -n "$HANDSHAKE_PID" ]]; then
-    echo "WARNING: Handshake server not responding on /status after 60s (pid=${HANDSHAKE_PID})" >&2
-  fi
-fi
-
-if [[ "$handshake_ready" -eq 1 ]] && kill -0 "$CONTROLLER_PID" 2>/dev/null; then
-  echo "Controller and handshake ready; sending startup hint to TTS..."
-  speak_tts "handshake server started" || true
-fi
 
 if [[ "$NAV2_LAUNCHED" -eq 1 ]]; then
   verify_docker_nav2 || true

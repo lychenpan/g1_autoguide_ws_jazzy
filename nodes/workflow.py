@@ -47,7 +47,7 @@ FIXED_SPEAK_STOPS = 3  # stops 1–3: fixedspeaktext; 4–8: PPT slots
 # Global test flag: True = each TTS line speaks only the first 15 characters.
 # Set at mission start from tools/config.json (showroom_test); SHOWROOM_TEST env overrides.
 TEST = False
-TEST_TTS_MAX_CHARS = 15
+TEST_TTS_MAX_CHARS = 85
 
 # True = 3-step nav (align path yaw, translate, final rotate); False = single goal to B.
 NAV_TWO_STAGE = True
